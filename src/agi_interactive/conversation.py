@@ -89,17 +89,26 @@ class ConversationEngine:
         try:
             now = datetime.now(ZoneInfo(self.timezone_name))
             normalized_text = text.casefold()
-            asks_for_clock = bool(re.search(
+            clock_match = re.search(
                 r"\b(?:what(?:'s| is)?\s+(?:the\s+)?time(?:\s+is\s+it)?|"
                 r"what\s+time\s+is\s+it|do\s+you\s+know\s+(?:(?:what|the)\s+)?time(?:\s+it\s+is)?|"
                 r"tell\s+me\s+(?:the\s+)?time|current\s+time|time\s+(?:right\s+now|now|again))\b",
                 normalized_text,
-            ))
-            asks_for_date = bool(re.search(
+            )
+            date_match = re.search(
                 r"\b(?:what(?:'s| is)?\s+(?:today's\s+)?date|what(?:'s| is)?\s+the\s+date\s+today|"
                 r"what(?:'s| is)?\s+(?:the\s+)?day\s+(?:today|is\s+it)|current\s+date|today's\s+date|date\s+today)\b",
                 normalized_text,
-            ))
+            )
+            # The deterministic answer is only authoritative for the current
+            # local clock, not a requested location, event, or different day.
+            qualified = any(
+                re.search(r"\b(?:in|at|for|of|on|tomorrow|yesterday|next|last)\b",
+                          normalized_text[match.end():])
+                for match in (clock_match, date_match) if match
+            )
+            asks_for_clock = bool(clock_match) and not qualified
+            asks_for_date = bool(date_match) and not qualified
             if asks_for_clock or asks_for_date:
                 self._answer_time(text, identifier, now, asks_for_clock, asks_for_date, started_at, response_lighting)
                 return
@@ -162,6 +171,12 @@ class ConversationEngine:
                             event = json.loads(payload)
                         except (TypeError, json.JSONDecodeError):
                             continue
+                        if not isinstance(event, dict):
+                            raise ValueError("Invalid LLM stream event")
+                        if event.get("error"):
+                            error = event["error"]
+                            message = error.get("message", str(error)) if isinstance(error, dict) else str(error)
+                            raise ValueError(f"LLM stream error: {message}")
                         if isinstance(event.get("usage"), dict):
                             usage = event["usage"]
                         if isinstance(event.get("timings"), dict):
@@ -236,12 +251,18 @@ class ConversationEngine:
             if not answer:
                 raise ValueError("LLM returned an empty response")
             self.memory.add_exchange(text, answer)
-            prompt_tokens = usage.get("prompt_tokens", timings.get("prompt_n"))
-            completion_tokens = usage.get("completion_tokens", timings.get("predicted_n"))
-            if prompt_tokens is not None and completion_tokens is not None:
-                total_tokens = usage.get("total_tokens", prompt_tokens + completion_tokens)
-            else:
-                total_tokens = usage.get("total_tokens")
+            def token_count(value):
+                return value if type(value) is int and value >= 0 else None
+
+            prompt_tokens = token_count(usage.get("prompt_tokens"))
+            if prompt_tokens is None:
+                prompt_tokens = token_count(timings.get("prompt_n"))
+            completion_tokens = token_count(usage.get("completion_tokens"))
+            if completion_tokens is None:
+                completion_tokens = token_count(timings.get("predicted_n"))
+            total_tokens = token_count(usage.get("total_tokens"))
+            if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+                total_tokens = prompt_tokens + completion_tokens
             self.publish({
                 "type": "done",
                 "content": "",

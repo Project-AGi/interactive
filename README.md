@@ -52,7 +52,7 @@ outside this package.
 
 ## Optional expressive lighting
 
-Install the matching `Project-AGi/toolbox` lighting client in AIVA's environment, run the matching independent Toolbox lighting service, and set `AGI_LIGHTING_SERVICE_URL=http://127.0.0.1:8854` in the process hosting Interactive. Replace the previous `AGI_LIGHTING_CONSOLE_URL` setting with `AGI_LIGHTING_SERVICE_URL`; the old variable is no longer used. Hosts can instead pass `lighting_url` to `ConversationEngine`; an empty string disables it.
+Install the optional lighting extra (`pip install 'agi-interactive[lighting]'`) together with the matching `Project-AGi/toolbox` package, run the independent Toolbox lighting service, and set `AGI_LIGHTING_SERVICE_URL=http://127.0.0.1:8854` in the process hosting Interactive. Replace the previous `AGI_LIGHTING_CONSOLE_URL` setting with `AGI_LIGHTING_SERVICE_URL`; the old variable is no longer used. Hosts can instead pass `lighting_url` to `ConversationEngine`; an empty string disables it.
 
 Chat requests then offer `set_lighting`, `lighting_status`, and `stop_lighting` with automatic tool choice. The model chooses freely whether to compose an effect; no mood, holiday or activity rules are injected. Tool arguments are assembled from the response stream and executed only after a complete tool-call finish. Up to three tool rounds precede the final streamed reply; errors become tool results. Existing memory keeps the user-visible exchange, not raw tool messages. Token metrics describe the final request; latency covers the full turn.
 
